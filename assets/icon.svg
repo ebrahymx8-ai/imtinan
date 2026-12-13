@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="imtinanBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE4EC" />
+      <stop offset="100%" stop-color="#FFF5F8" />
+    </linearGradient>
+    <linearGradient id="imtinanHeartGrad" x1="20%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#F26B93" />
+      <stop offset="100%" stop-color="#E75480" />
+    </linearGradient>
+    <radialGradient id="imtinanGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Soft pastel pink-to-white rounded canvas -->
+  <rect width="512" height="512" rx="120" fill="url(#imtinanBgGrad)" />
+  <rect x="8" y="8" width="496" height="496" rx="114" fill="none" stroke="#F8C8D8" stroke-width="4" opacity="0.55" />
+
+  <!-- Subtle centered soft glow inside safe zone -->
+  <circle cx="256" cy="256" r="168" fill="url(#imtinanGlow)" />
+
+  <!-- Minimal rose-pink heart centered in safe zone -->
+  <path
+    d="M256 356 C256 356 162 296 162 226 C162 190 190 164 224 164 C243 164 251 174 256 184 C261 174 269 164 288 164 C322 164 350 190 350 226 C350 296 256 356 256 356 Z"
+    fill="url(#imtinanHeartGrad)"
+  />
+
+  <!-- Soft rounded highlight dot & curve inside heart -->
+  <path
+    d="M196 218 C196 200 209 190 224 190"
+    fill="none"
+    stroke="#FFF5F8"
+    stroke-width="10"
+    stroke-linecap="round"
+    opacity="0.65"
+  />
+
+  <!-- Minimal 4-point sparkle cleanly separated at top-right inside safe zone -->
+  <path
+    d="M368 126 L375 147 L396 154 L375 161 L368 182 L361 161 L340 154 L361 147 Z"
+    fill="#E75480"
+  />
+  <circle cx="154" cy="328" r="8" fill="#E75480" opacity="0.45" />
+</svg>

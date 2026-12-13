@@ -134,8 +134,10 @@ input {
   width: 54px;
   height: 54px;
   flex-shrink: 0;
-  border-radius: 18px;
-  box-shadow: 0 10px 24px -6px rgba(231, 84, 128, 0.4);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 10px 24px -6px rgba(231, 84, 128, 0.32);
+  border: 1px solid #F8C8D8;
   transition: transform 0.3s ease;
 }
 
@@ -143,10 +145,12 @@ input {
   transform: rotate(-4deg) scale(1.04);
 }
 
-.brand-emblem svg {
+.brand-emblem svg,
+.brand-icon-img {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: cover;
 }
 
 .title-row {
