@@ -1,9 +1,9 @@
 {
   "name": "امتنان",
   "short_name": "امتنان",
-  "description": "متتبع العادات اليومية والمؤقتات التنازلية بتصميم أنثوي أنيق",
-  "start_url": "./",
-  "scope": "./",
+  "description": "متتبع العادات اليومية والمؤقتات التنازلية بتصميم أنثوي أنيق مع مزامنة سحابية ولوحة الليدر",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "dir": "rtl",
   "lang": "ar",
@@ -11,19 +11,19 @@
   "background_color": "#FFF5F8",
   "icons": [
     {
-      "src": "assets/icon-192.png",
+      "src": "/assets/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "assets/icon-512.png",
+      "src": "/assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "assets/icon.svg",
+      "src": "/assets/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
