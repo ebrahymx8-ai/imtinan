@@ -56,6 +56,9 @@ function translateFirebaseError(err: unknown): string {
       return 'طريقة الدخول هذه غير مفعّلة في Firebase Console (فعّلي Email/Password و Anonymous من Authentication).';
     case 'auth/network-request-failed':
       return 'تعذّر الاتصال بالإنترنت، يرجى المحاولة مرة أخرى.';
+    case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
+    case 'auth/invalid-api-key':
+      return 'مفتاح Firebase API غير صالح أو مقيّد في Google Cloud — يرجى نسخ Web API Key الصحيح لمشروع imtinan-5574d وتحديث NEXT_PUBLIC_FIREBASE_API_KEY في Vercel.';
     case 'auth/too-many-requests':
       return 'محاولات كثيرة متكررة، يرجى الانتظار قليلاً ثم المحاولة.';
     default:
