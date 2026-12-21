@@ -1,35 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isOwner(uid) {
-      return isSignedIn() && request.auth.uid == uid;
-    }
-
-    function isLeader() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'leader';
-    }
-
+    // Direct Firestore access (no Firebase Authentication) for Imtinan members & PIN-protected Leader dashboard
     match /users/{uid} {
-      allow read: if isOwner(uid) || isLeader();
-      allow create: if isOwner(uid);
-      allow update: if isOwner(uid) || isLeader();
-      allow delete: if isLeader();
+      allow read, write: if true;
 
       match /days/{dateKey} {
-        allow read: if isOwner(uid) || isLeader();
-        allow write: if isOwner(uid) || isLeader();
+        allow read, write: if true;
       }
 
       match /logs/{logId} {
-        allow read: if isOwner(uid) || isLeader();
-        allow create: if isOwner(uid) || isLeader();
-        allow update, delete: if isLeader();
+        allow read, write: if true;
       }
     }
   }

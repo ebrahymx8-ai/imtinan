@@ -1,14 +1,24 @@
 'use client';
 
-import React from 'react';
-import { useAuth } from '@/components/AuthProvider';
-import { AuthGate } from '@/components/AuthGate';
+import React, { useEffect, useState } from 'react';
+import { NameEntryGate } from '@/components/NameEntryGate';
 import { ImtinanTracker } from '@/components/ImtinanTracker';
+import {
+  clearLocalMemberIdentity,
+  loadLocalMemberIdentity,
+  type LocalMemberIdentity
+} from '@/lib/firestore-sync';
 
 export default function HomePage() {
-  const { loading, profile } = useAuth();
+  const [hydrated, setHydrated] = useState(false);
+  const [member, setMember] = useState<LocalMemberIdentity | null>(null);
 
-  if (loading) {
+  useEffect(() => {
+    setMember(loadLocalMemberIdentity());
+    setHydrated(true);
+  }, []);
+
+  if (!hydrated) {
     return (
       <div className="loading-shell">
         <div className="loading-spinner" />
@@ -17,9 +27,18 @@ export default function HomePage() {
     );
   }
 
-  if (!profile) {
-    return <AuthGate />;
+  if (!member) {
+    return <NameEntryGate onEnter={(identity) => setMember(identity)} />;
   }
 
-  return <ImtinanTracker />;
+  return (
+    <ImtinanTracker
+      member={member}
+      onRename={(updated) => setMember(updated)}
+      onSwitchMember={() => {
+        clearLocalMemberIdentity();
+        setMember(null);
+      }}
+    />
+  );
 }

@@ -2208,3 +2208,139 @@ input {
     justify-content: space-between;
   }
 }
+
+/* Leader Summary Table */
+.leader-table-card {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid var(--bg-soft-pink);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+
+.leader-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  background: var(--bg-blush);
+  border-bottom: 1.5px solid var(--bg-soft-pink);
+}
+
+.leader-table-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.leader-table-scroll {
+  overflow-x: auto;
+}
+
+.leader-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.leader-table th,
+.leader-table td {
+  padding: 0.85rem 1rem;
+  text-align: right;
+  border-bottom: 1px solid var(--bg-blush);
+  vertical-align: middle;
+}
+
+.leader-table th {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  background: var(--surface-pearl);
+  white-space: nowrap;
+}
+
+.leader-table tbody tr:hover {
+  background: #FFF9FB;
+}
+
+.leader-table tbody tr.table-row-alert {
+  background: #FFF5F5;
+}
+
+.table-member-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.table-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 0.82rem;
+}
+
+.table-habits-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.table-habits-names {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.points-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+  color: #92400E;
+  font-weight: 800;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.table-alert-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-right: 0.4rem;
+  padding: 0.14rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FCA5A5;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.table-clean-tag {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #047857;
+}
+
+.table-time-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  white-space: nowrap;
+}
+
+.table-time-cell strong {
+  font-size: 0.82rem;
+  color: var(--text-main);
+}
+
+.table-time-cell span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}

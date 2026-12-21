@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useAuth } from './AuthProvider';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import {
   DEFAULT_PUNISHMENTS,
   abortStudySession,
@@ -41,7 +41,13 @@ import {
   type ImtinanState
 } from '@/lib/imtinan-logic';
 import { HabitIcon, ICON_KEYS, ICON_META } from '@/lib/icons';
-import { subscribeTodayDayState, syncDayStateToCloud } from '@/lib/firestore-sync';
+import {
+  saveLocalMemberIdentity,
+  subscribeTodayDayState,
+  syncDayStateToCloud,
+  upsertDirectMemberProfile,
+  type LocalMemberIdentity
+} from '@/lib/firestore-sync';
 
 interface ToastItem {
   id: string;
@@ -63,13 +69,24 @@ interface PunishmentJob {
   reasonText: string;
 }
 
-export function ImtinanTracker() {
-  const { firebaseReady, profile, isLeader, signOut } = useAuth();
-  const uid = profile?.uid || null;
+export function ImtinanTracker({
+  member,
+  onRename,
+  onSwitchMember
+}: {
+  member: LocalMemberIdentity;
+  onRename: (updated: LocalMemberIdentity) => void;
+  onSwitchMember: () => void;
+}) {
+  const firebaseReady = isFirebaseConfigured();
+  const uid = member.uid;
+  const memberName = member.name;
 
   const [state, setState] = useState<ImtinanState>(() => loadLocalState(uid, Date.now()));
   const stateRef = useRef<ImtinanState>(state);
   stateRef.current = state;
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(member.name);
 
   const [now, setNow] = useState<number>(() => Date.now());
   const [syncStatus, setSyncStatus] = useState<'synced' | 'syncing' | 'offline'>(
@@ -242,7 +259,7 @@ export function ImtinanTracker() {
       if (firebaseReady && uid) {
         lastLocalWriteAtRef.current = ts;
         setSyncStatus('syncing');
-        syncDayStateToCloud(uid, enriched, logEntry)
+        syncDayStateToCloud(uid, memberName, enriched, logEntry)
           .then(() => {
             setSyncStatus('synced');
           })
@@ -251,7 +268,7 @@ export function ImtinanTracker() {
           });
       }
     },
-    [firebaseReady, uid]
+    [firebaseReady, uid, memberName]
   );
 
   // Real-time Firestore subscription for today's document
@@ -269,13 +286,14 @@ export function ImtinanTracker() {
     }
 
     setSyncStatus('syncing');
+    upsertDirectMemberProfile(member).catch(() => {});
     const unsub = subscribeTodayDayState(
       uid,
       todayDateKey,
       (remoteState, remoteUpdatedAtMs) => {
         if (!remoteState) {
           // Seed cloud with initial day state so Leader immediately sees this member
-          syncDayStateToCloud(uid, stateRef.current, {
+          syncDayStateToCloud(uid, memberName, stateRef.current, {
             action: 'day_initialized',
             message: 'بدأ يومه اليومي في امتنان 🌸'
           })
@@ -298,7 +316,7 @@ export function ImtinanTracker() {
     );
 
     return () => unsub();
-  }, [firebaseReady, uid, todayDateKey]);
+  }, [firebaseReady, uid, memberName, member, todayDateKey]);
 
   // Browser notification permission check
   useEffect(() => {
@@ -452,6 +470,7 @@ export function ImtinanTracker() {
       }
 
       let mutated = false;
+      let pointsEarned = 0;
       let logToWrite: Omit<ActivityLogEntry, 'createdAtMs'> | undefined;
       const newlyExpired: Array<{ habit: Habit; reason: string }> = [];
       const nextHabits = current.habits.map((habit) => {
@@ -460,16 +479,17 @@ export function ImtinanTracker() {
         // Study auto-complete when full hour ends
         if (habit.type === 'study' && ev.phase === 'auto_complete') {
           mutated = true;
+          pointsEarned += 30;
           const completed = completeStudySession(habit, currentNow);
           logToWrite = {
             action: 'study_complete',
             habitId: habit.id,
             habitName: habit.name,
-            message: 'أتمّت جلسة المذاكرة الكاملة بنجاح 🎉📚'
+            message: 'أتمّت جلسة المذاكرة الكاملة بنجاح (+30 نقطة) 🎉📚'
           };
           playSoftChime('celebrate');
           launchConfetti();
-          showToast('أحسنتِ! أتممتِ جلسة المذاكرة الكاملة بنجاح 🎉📚');
+          showToast('أحسنتِ! أتممتِ جلسة المذاكرة الكاملة (+30 نقطة) 🎉📚');
           return completed;
         }
 
@@ -535,7 +555,10 @@ export function ImtinanTracker() {
       });
 
       if (mutated) {
-        commitState({ ...current, habits: nextHabits }, logToWrite);
+        commitState(
+          { ...current, habits: nextHabits, points: (current.points || 0) + pointsEarned },
+          logToWrite
+        );
       }
       newlyExpired.forEach((item) => {
         enqueuePunishment(item.habit, item.reason);
@@ -563,29 +586,41 @@ export function ImtinanTracker() {
 
       const replaceHabit = (
         updated: Habit,
-        logEntry: Omit<ActivityLogEntry, 'createdAtMs'>
+        logEntry: Omit<ActivityLogEntry, 'createdAtMs'>,
+        pointsDelta: number = 0
       ) => {
         const nextHabits = current.habits.slice();
         nextHabits[idx] = updated;
         setDismissedBannerIds((prev) => prev.filter((id) => id !== habit.id));
-        commitState({ ...current, habits: nextHabits }, logEntry);
+        commitState(
+          {
+            ...current,
+            habits: nextHabits,
+            points: Math.max(0, (current.points || 0) + pointsDelta)
+          },
+          logEntry
+        );
       };
 
       if (action === 'water-cup') {
         const updated = completeWaterCup(habit, currentNow);
         const goal = updated.dailyGoal || 8;
-        replaceHabit(updated, {
-          action: 'water_cup',
-          habitId: habit.id,
-          habitName: habit.name,
-          message: `شربت كوب ماء (${updated.cupsToday}/${goal}) 💧`
-        });
+        replaceHabit(
+          updated,
+          {
+            action: 'water_cup',
+            habitId: habit.id,
+            habitName: habit.name,
+            message: `شربت كوب ماء (${updated.cupsToday}/${goal}) (+10 نقاط) 💧`
+          },
+          10
+        );
         playSoftChime('celebrate');
         if ((updated.cupsToday || 0) >= goal) {
           launchConfetti();
-          showToast(`رائعة! أكملتِ هدف الماء اليومي (${updated.cupsToday}/${goal}) 💧🎉`);
+          showToast(`رائعة! أكملتِ هدف الماء اليومي (${updated.cupsToday}/${goal}) (+10 نقاط) 💧🎉`);
         } else {
-          showToast(`تم تسجيل كوب ماء (${updated.cupsToday}/${goal}) وبدأت ساعة جديدة 💧`);
+          showToast(`تم تسجيل كوب ماء (${updated.cupsToday}/${goal}) (+10 نقاط) 💧`);
         }
         return;
       }
@@ -600,15 +635,19 @@ export function ImtinanTracker() {
           );
           return;
         }
-        replaceHabit(res.habit, {
-          action: 'coffee_done',
-          habitId: habit.id,
-          habitName: habit.name,
-          message: 'تم تسجيل كوب القهوة اليومي (1/1) ☕✨'
-        });
+        replaceHabit(
+          res.habit,
+          {
+            action: 'coffee_done',
+            habitId: habit.id,
+            habitName: habit.name,
+            message: 'تم تسجيل كوب القهوة اليومي (1/1) (+15 نقطة) ☕✨'
+          },
+          15
+        );
         playSoftChime('celebrate');
         launchConfetti();
-        showToast('بالعافية! تم أخذ جرعة القهوة اليومية ☕✨');
+        showToast('بالعافية! تم أخذ جرعة القهوة اليومية (+15 نقطة) ☕✨');
         return;
       }
 
@@ -641,15 +680,19 @@ export function ImtinanTracker() {
           return;
         }
         const completed = completeStudySession(habit, currentNow);
-        replaceHabit(completed, {
-          action: 'study_complete',
-          habitId: habit.id,
-          habitName: habit.name,
-          message: 'أتمّت جلسة المذاكرة بنجاح 🎉📚'
-        });
+        replaceHabit(
+          completed,
+          {
+            action: 'study_complete',
+            habitId: habit.id,
+            habitName: habit.name,
+            message: 'أتمّت جلسة المذاكرة بنجاح (+30 نقطة) 🎉📚'
+          },
+          30
+        );
         playSoftChime('celebrate');
         launchConfetti();
-        showToast('مبارك! أتممتِ جلسة المذاكرة بنجاح 🎉📚');
+        showToast('مبارك! أتممتِ جلسة المذاكرة بنجاح (+30 نقطة) 🎉📚');
         return;
       }
 
@@ -691,15 +734,19 @@ export function ImtinanTracker() {
         const ev = evaluateHabit(habit, currentNow, current);
         if (ev.goalReached) {
           const completed = completeSleepGoal(habit, currentNow);
-          replaceHabit(completed, {
-            action: 'sleep_complete',
-            habitId: habit.id,
-            habitName: habit.name,
-            message: 'أتمّت ساعات النوم الصحية واستيقظت بنشاط ☀️🌸'
-          });
+          replaceHabit(
+            completed,
+            {
+              action: 'sleep_complete',
+              habitId: habit.id,
+              habitName: habit.name,
+              message: 'أتمّت ساعات النوم الصحية واستيقظت بنشاط (+30 نقطة) ☀️🌸'
+            },
+            30
+          );
           playSoftChime('celebrate');
           launchConfetti();
-          showToast('صباح الخير! أتممتِ ساعات النوم الصحية بنجاح ☀️🌸');
+          showToast('صباح الخير! أتممتِ ساعات النوم الصحية بنجاح (+30 نقطة) ☀️🌸');
           return;
         }
         setConfirmWarning({
@@ -724,15 +771,19 @@ export function ImtinanTracker() {
       if (action === 'custom-done') {
         if (habit.status === 'completed' || habit.status === 'expired') return;
         const done = markHabitDone(habit, currentNow);
-        replaceHabit(done, {
-          action: 'custom_done',
-          habitId: habit.id,
-          habitName: habit.name,
-          message: `أتمّت مهمة "${habit.name}" بنجاح 🌸`
-        });
+        replaceHabit(
+          done,
+          {
+            action: 'custom_done',
+            habitId: habit.id,
+            habitName: habit.name,
+            message: `أتمّت مهمة "${habit.name}" بنجاح (+15 نقطة) 🌸`
+          },
+          15
+        );
         playSoftChime('celebrate');
         launchConfetti();
-        showToast(`أحسنتِ! تم إنجاز "${habit.name}" بنجاح 🌸`);
+        showToast(`أحسنتِ! تم إنجاز "${habit.name}" (+15 نقطة) 🌸`);
         return;
       }
 
@@ -915,51 +966,86 @@ export function ImtinanTracker() {
 
       <div className="app-shell">
         <header className="app-header">
-          {/* Cloud Account & Leader Navigation Bar */}
-          {profile && (
-            <div className="user-bar">
-              <div className="user-bar-info">
-                <span className="user-avatar-badge" aria-hidden="true">
-                  {(profile.name || 'م').slice(0, 1)}
-                </span>
-                <div>
-                  <div className="user-greeting">
-                    أهلاً {profile.name} 🌸
-                  </div>
-                  {profile.email && <div className="user-email-muted">{profile.email}</div>}
-                </div>
-                <span className={`role-badge ${isLeader ? 'is-leader' : ''}`}>
-                  {isLeader ? '👑 ليدر' : '✨ مشتركة'}
-                </span>
-                <span className={`sync-pill ${syncStatus}`}>
-                  <span className="sync-dot" aria-hidden="true" />
-                  {syncStatus === 'synced'
-                    ? 'متصل سحابياً ☁️'
-                    : syncStatus === 'syncing'
-                      ? 'جاري المزامنة...'
-                      : 'حفظ محلي (أوفلاين)'}
-                </span>
-              </div>
-
-              <div className="user-bar-actions">
-                {isLeader && (
-                  <Link href="/leader" className="leader-nav-link">
-                    <span>👑</span>
-                    <span>لوحة الليدر المباشرة</span>
-                  </Link>
-                )}
-                <button
-                  type="button"
-                  className="pill-btn"
-                  onClick={() => {
-                    signOut();
+          {/* Member Account & Cloud Sync Bar */}
+          <div className="user-bar">
+            <div className="user-bar-info">
+              <span className="user-avatar-badge" aria-hidden="true">
+                {(memberName || 'م').slice(0, 1)}
+              </span>
+              {isRenaming ? (
+                <form
+                  style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = renameDraft.trim() || memberName;
+                    const updatedIdentity: LocalMemberIdentity = {
+                      ...member,
+                      name: trimmed
+                    };
+                    saveLocalMemberIdentity(updatedIdentity);
+                    onRename(updatedIdentity);
+                    upsertDirectMemberProfile(updatedIdentity).catch(() => {});
+                    setIsRenaming(false);
+                    showToast(`تم تحديث الاسم إلى "${trimmed}" ✨`);
                   }}
                 >
-                  تسجيل الخروج
-                </button>
-              </div>
+                  <input
+                    type="text"
+                    className="form-input"
+                    style={{ padding: '0.3rem 0.65rem', width: '150px', fontSize: '0.85rem' }}
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    maxLength={40}
+                    autoFocus
+                  />
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    حفظ
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => setIsRenaming(false)}
+                  >
+                    إلغاء
+                  </button>
+                </form>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <div className="user-greeting">أهلاً {memberName} 🌸</div>
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    onClick={() => {
+                      setRenameDraft(memberName);
+                      setIsRenaming(true);
+                    }}
+                  >
+                    تعديل الاسم
+                  </button>
+                </div>
+              )}
+
+              <span className="role-badge is-leader">⭐ {state.points || 0} نقطة</span>
+              <span className={`sync-pill ${syncStatus}`}>
+                <span className="sync-dot" aria-hidden="true" />
+                {syncStatus === 'synced'
+                  ? 'متصل سحابياً ☁️'
+                  : syncStatus === 'syncing'
+                    ? 'جاري المزامنة...'
+                    : 'حفظ محلي (أوفلاين)'}
+              </span>
             </div>
-          )}
+
+            <div className="user-bar-actions">
+              <Link href="/leader" className="leader-nav-link secondary-link">
+                <span>👑</span>
+                <span>لوحة الليدر</span>
+              </Link>
+              <button type="button" className="pill-btn" onClick={onSwitchMember}>
+                تبديل المستخدم
+              </button>
+            </div>
+          </div>
 
           {/* Brand & Controls Header */}
           <div className="header-top">

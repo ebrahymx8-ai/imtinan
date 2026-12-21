@@ -1,5 +1,4 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
 function cleanEnv(value?: string): string {
@@ -39,26 +38,21 @@ export const firebaseConfig = {
     IMTINAN_PROJECT_CONFIG.appId
 };
 
-export const LEADER_EMAIL = cleanEnv(process.env.NEXT_PUBLIC_LEADER_EMAIL).toLowerCase();
+export const LEADER_PIN = cleanEnv(process.env.NEXT_PUBLIC_LEADER_PIN) || '2026';
 
 export function isFirebaseConfigured(): boolean {
   return Boolean(
-    firebaseConfig.apiKey &&
-      firebaseConfig.authDomain &&
-      firebaseConfig.projectId &&
-      firebaseConfig.storageBucket &&
-      firebaseConfig.messagingSenderId &&
-      firebaseConfig.appId
+    firebaseConfig.projectId &&
+      firebaseConfig.appId &&
+      firebaseConfig.authDomain
   );
 }
 
-export function isLeaderEmail(email?: string | null): boolean {
-  if (!email || !LEADER_EMAIL) return false;
-  return email.trim().toLowerCase() === LEADER_EMAIL;
+export function verifyLeaderPin(inputPin: string): boolean {
+  return inputPin.trim() === LEADER_PIN;
 }
 
 let cachedApp: FirebaseApp | null = null;
-let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
 
 export function getFirebaseApp(): FirebaseApp | null {
@@ -66,16 +60,6 @@ export function getFirebaseApp(): FirebaseApp | null {
   if (cachedApp) return cachedApp;
   cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
   return cachedApp;
-}
-
-export function getFirebaseAuth(): Auth | null {
-  if (typeof window === 'undefined') return null;
-  const app = getFirebaseApp();
-  if (!app) return null;
-  if (!cachedAuth) {
-    cachedAuth = getAuth(app);
-  }
-  return cachedAuth;
 }
 
 export function getFirebaseDb(): Firestore | null {

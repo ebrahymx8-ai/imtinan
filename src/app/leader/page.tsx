@@ -1,55 +1,125 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useAuth } from '@/components/AuthProvider';
-import { AuthGate } from '@/components/AuthGate';
+import { verifyLeaderPin } from '@/lib/firebase';
 import { LeaderDashboard } from '@/components/LeaderDashboard';
 
-export default function LeaderPage() {
-  const { loading, profile, isLeader, signOut } = useAuth();
+const LEADER_PIN_SESSION_KEY = 'imtinan_leader_pin_unlocked_v1';
 
-  if (loading) {
+export default function LeaderPage() {
+  const [hydrated, setHydrated] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(LEADER_PIN_SESSION_KEY);
+      if (saved === '1') {
+        setUnlocked(true);
+      }
+    } catch {
+      // Ignore sessionStorage errors
+    }
+    setHydrated(true);
+  }, []);
+
+  function handlePinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (verifyLeaderPin(pinInput)) {
+      setPinError(null);
+      setUnlocked(true);
+      setPinInput('');
+      try {
+        window.sessionStorage.setItem(LEADER_PIN_SESSION_KEY, '1');
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    } else {
+      setPinError('الرمز السري غير صحيح، يرجى المحاولة مرة أخرى.');
+    }
+  }
+
+  function handleLock() {
+    setUnlocked(false);
+    setPinInput('');
+    setPinError(null);
+    try {
+      window.sessionStorage.removeItem(LEADER_PIN_SESSION_KEY);
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }
+
+  if (!hydrated) {
     return (
       <div className="loading-shell">
         <div className="loading-spinner" />
-        <p>جاري التحقق من صلاحيات الليدر...</p>
+        <p>جاري تحميل لوحة الليدر...</p>
       </div>
     );
   }
 
-  if (!profile) {
-    return <AuthGate subtitle="سجّلي الدخول بحساب الليدر لفتح لوحة المتابعة المباشرة 👑" />;
-  }
-
-  if (!isLeader) {
+  if (!unlocked) {
     return (
-      <div className="app-shell">
-        <div className="access-denied-card">
-          <div style={{ fontSize: '2.6rem' }} aria-hidden="true">
-            🔒
+      <div className="auth-shell">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <div className="brand-emblem auth-emblem">
+              <img src="/assets/icon.svg" alt="أيقونة امتنان" className="brand-icon-img" />
+            </div>
+            <div>
+              <div className="title-row">
+                <h1 className="app-title">لوحة الليدر</h1>
+                <span className="sparkle-pill">محمية بـ PIN 👑</span>
+              </div>
+              <p className="today-date">أدخل الرمز السري لعرض متابعة جميع المشتركين لحظياً</p>
+            </div>
           </div>
-          <h1 className="modal-title" style={{ fontSize: '1.35rem' }}>
-            هذه الصفحة مخصصة لحساب الليدر فقط
-          </h1>
-          <p className="drawer-hint" style={{ fontSize: '0.92rem', lineHeight: 1.7 }}>
-            حسابكِ الحالي ({profile.email || profile.name}) مسجّل بصلاحية <strong>مشتركة</strong>.
-            للدخول إلى لوحة الليدر، سجّلي الدخول بالبريد المحدد في{' '}
-            <code>NEXT_PUBLIC_LEADER_EMAIL</code> أو عيّني <code>role: &apos;leader&apos;</code> في
-            Firestore.
-          </p>
-          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-            <Link href="/" className="btn btn-primary" style={{ textDecoration: 'none' }}>
-              العودة إلى صفحة مهامي 🌸
-            </Link>
-            <button type="button" className="btn btn-soft" onClick={() => signOut()}>
-              تسجيل الخروج وتبديل الحساب
+
+          <form onSubmit={handlePinSubmit} className="auth-form">
+            <div className="form-group">
+              <label htmlFor="leaderPinInput" className="form-label">
+                الرمز السري (PIN)
+              </label>
+              <input
+                id="leaderPinInput"
+                type="password"
+                inputMode="numeric"
+                className="form-input num-input"
+                placeholder="••••"
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value);
+                  if (pinError) setPinError(null);
+                }}
+                required
+                autoFocus
+                autoComplete="off"
+              />
+            </div>
+
+            {pinError && (
+              <div className="auth-error-box" role="alert">
+                ⚠️ {pinError}
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-primary btn-full auth-submit-btn">
+              دخول لوحة الليدر 👑
             </button>
+          </form>
+
+          <div style={{ textAlign: 'center', paddingTop: '0.25rem' }}>
+            <Link href="/" className="text-link-btn">
+              ← العودة إلى صفحة امتنان الرئيسية
+            </Link>
           </div>
         </div>
       </div>
     );
   }
 
-  return <LeaderDashboard />;
+  return <LeaderDashboard onLock={handleLock} />;
 }

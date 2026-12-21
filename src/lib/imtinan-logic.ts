@@ -86,6 +86,7 @@ export interface ImtinanState {
   activePunishments: PunishmentRecord[];
   coffeeBanUntil: number | null;
   leaderNotes: LeaderNote[];
+  points: number;
   lastActivityText: string;
   lastActivityAt: number;
   settings: ImtinanSettings;
@@ -373,6 +374,7 @@ export function createInitialState(nowMs: number = Date.now()): ImtinanState {
     activePunishments: [],
     coffeeBanUntil: null,
     leaderNotes: [],
+    points: 0,
     lastActivityText: 'بدء يوم جديد في امتنان ✨',
     lastActivityAt: now,
     settings: {
@@ -1044,6 +1046,7 @@ export function normalizeState(raw: Partial<ImtinanState> | null | undefined, no
     activePunishments: Array.isArray(raw.activePunishments) ? raw.activePunishments : [],
     coffeeBanUntil: raw.coffeeBanUntil ?? null,
     leaderNotes: Array.isArray(raw.leaderNotes) ? raw.leaderNotes : [],
+    points: typeof raw.points === 'number' && Number.isFinite(raw.points) ? Math.max(0, raw.points) : 0,
     lastActivityText: raw.lastActivityText || 'متصل في امتنان ✨',
     lastActivityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : now,
     settings: {

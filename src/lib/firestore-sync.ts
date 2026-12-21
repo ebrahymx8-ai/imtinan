@@ -11,7 +11,7 @@ import {
   setDoc,
   type Unsubscribe
 } from 'firebase/firestore';
-import { getFirebaseDb, isLeaderEmail } from './firebase';
+import { getFirebaseDb } from './firebase';
 import {
   clearActivePunishment,
   clearAllActivePunishments,
@@ -26,13 +26,18 @@ import {
   type PunishmentRecord
 } from './imtinan-logic';
 
-export type UserRole = 'leader' | 'member';
+export interface LocalMemberIdentity {
+  uid: string;
+  name: string;
+  createdAtMs: number;
+}
 
 export interface TodaySummarySnapshot {
   dateKey: string;
   completionPercentage: number;
   completedCount: number;
   totalCount: number;
+  points: number;
   habits: Habit[];
   activePunishments: PunishmentRecord[];
   coffeeBanUntil: number | null;
@@ -44,8 +49,7 @@ export interface TodaySummarySnapshot {
 export interface UserProfileDoc {
   uid: string;
   name: string;
-  email: string;
-  role: UserRole;
+  points: number;
   createdAtMs: number;
   updatedAtMs: number;
   todayKey?: string;
@@ -59,6 +63,7 @@ export interface DayDocument {
   activePunishments: PunishmentRecord[];
   coffeeBanUntil: number | null;
   leaderNotes: LeaderNote[];
+  points: number;
   lastActivityText: string;
   lastActivityAt: number;
   settings: { soundEnabled: boolean };
@@ -66,8 +71,56 @@ export interface DayDocument {
   updatedAtMs: number;
 }
 
+const MEMBER_IDENTITY_STORAGE_KEY = 'imtinan_member_identity_v1';
+
 function stripUndefined<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function generateMemberUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function loadLocalMemberIdentity(): LocalMemberIdentity | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(MEMBER_IDENTITY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalMemberIdentity>;
+    if (!parsed || typeof parsed.uid !== 'string' || !parsed.uid.trim()) return null;
+    return {
+      uid: parsed.uid.trim(),
+      name: (parsed.name || 'مشتركة امتنان').trim(),
+      createdAtMs: typeof parsed.createdAtMs === 'number' ? parsed.createdAtMs : Date.now()
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalMemberIdentity(identity: LocalMemberIdentity): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(MEMBER_IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearLocalMemberIdentity(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(MEMBER_IDENTITY_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function buildTodaySummary(state: ImtinanState, dateKey: string): TodaySummarySnapshot {
@@ -77,6 +130,7 @@ export function buildTodaySummary(state: ImtinanState, dateKey: string): TodaySu
     completionPercentage: progress.percentage,
     completedCount: progress.completed,
     totalCount: progress.total,
+    points: state.points || 0,
     habits: state.habits,
     activePunishments: state.activePunishments || [],
     coffeeBanUntil: state.coffeeBanUntil ?? null,
@@ -86,40 +140,32 @@ export function buildTodaySummary(state: ImtinanState, dateKey: string): TodaySu
   };
 }
 
-export async function upsertUserProfile(params: {
-  uid: string;
-  name: string;
-  email: string;
-}): Promise<UserProfileDoc> {
+export async function upsertDirectMemberProfile(
+  identity: LocalMemberIdentity
+): Promise<UserProfileDoc> {
   const db = getFirebaseDb();
   const now = Date.now();
-  const cleanEmail = params.email.trim().toLowerCase();
-  const cleanName = params.name.trim() || cleanEmail.split('@')[0] || 'مشتركة امتنان';
+  const cleanName = identity.name.trim() || 'مشتركة امتنان';
 
   if (!db) {
     return {
-      uid: params.uid,
+      uid: identity.uid,
       name: cleanName,
-      email: cleanEmail,
-      role: isLeaderEmail(cleanEmail) ? 'leader' : 'member',
-      createdAtMs: now,
+      points: 0,
+      createdAtMs: identity.createdAtMs || now,
       updatedAtMs: now
     };
   }
 
-  const userRef = doc(db, 'users', params.uid);
+  const userRef = doc(db, 'users', identity.uid);
   const existingSnap = await getDoc(userRef);
   const existingData = existingSnap.exists() ? (existingSnap.data() as Partial<UserProfileDoc>) : null;
 
-  const resolvedRole: UserRole =
-    isLeaderEmail(cleanEmail) || existingData?.role === 'leader' ? 'leader' : 'member';
-
   const profilePayload: UserProfileDoc = {
-    uid: params.uid,
-    name: cleanName || existingData?.name || 'مشتركة امتنان',
-    email: cleanEmail || existingData?.email || '',
-    role: resolvedRole,
-    createdAtMs: existingData?.createdAtMs || now,
+    uid: identity.uid,
+    name: cleanName,
+    points: typeof existingData?.points === 'number' ? existingData.points : 0,
+    createdAtMs: existingData?.createdAtMs || identity.createdAtMs || now,
     updatedAtMs: now
   };
 
@@ -134,45 +180,6 @@ export async function upsertUserProfile(params: {
   );
 
   return profilePayload;
-}
-
-export function subscribeUserProfile(
-  uid: string,
-  onData: (profile: UserProfileDoc | null) => void,
-  onError?: (err: Error) => void
-): Unsubscribe {
-  const db = getFirebaseDb();
-  if (!db) {
-    onData(null);
-    return () => {};
-  }
-
-  return onSnapshot(
-    doc(db, 'users', uid),
-    (snap) => {
-      if (!snap.exists()) {
-        onData(null);
-        return;
-      }
-      const data = snap.data() as Partial<UserProfileDoc>;
-      const email = data.email || '';
-      const role: UserRole =
-        data.role === 'leader' || isLeaderEmail(email) ? 'leader' : 'member';
-      onData({
-        uid: snap.id,
-        name: data.name || 'مشتركة امتنان',
-        email,
-        role,
-        createdAtMs: data.createdAtMs || Date.now(),
-        updatedAtMs: data.updatedAtMs || Date.now(),
-        todayKey: data.todayKey,
-        todaySummary: data.todaySummary
-      });
-    },
-    (err) => {
-      if (onError) onError(err);
-    }
-  );
 }
 
 export function subscribeTodayDayState(
@@ -205,6 +212,7 @@ export function subscribeTodayDayState(
           activePunishments: raw.activePunishments,
           coffeeBanUntil: raw.coffeeBanUntil ?? null,
           leaderNotes: raw.leaderNotes || [],
+          points: typeof raw.points === 'number' ? raw.points : 0,
           lastActivityText: raw.lastActivityText,
           lastActivityAt: raw.lastActivityAt,
           settings: raw.settings
@@ -221,6 +229,7 @@ export function subscribeTodayDayState(
 
 export async function syncDayStateToCloud(
   uid: string,
+  memberName: string,
   state: ImtinanState,
   logEntry?: Omit<ActivityLogEntry, 'createdAtMs'>
 ): Promise<void> {
@@ -239,6 +248,7 @@ export async function syncDayStateToCloud(
     activePunishments: state.activePunishments || [],
     coffeeBanUntil: state.coffeeBanUntil ?? null,
     leaderNotes: state.leaderNotes || [],
+    points: state.points || 0,
     lastActivityText: state.lastActivityText || 'تحديث المهام ✨',
     lastActivityAt: state.lastActivityAt || now,
     settings: state.settings,
@@ -261,6 +271,9 @@ export async function syncDayStateToCloud(
     setDoc(
       userRef,
       {
+        uid,
+        name: memberName.trim() || 'مشتركة امتنان',
+        points: state.points || 0,
         todayKey: dateKey,
         todaySummary: stripUndefined(summary),
         updatedAtMs: now,
@@ -299,21 +312,26 @@ export function subscribeAllMembers(
     (snap) => {
       const list: UserProfileDoc[] = snap.docs.map((d) => {
         const data = d.data() as Partial<UserProfileDoc>;
-        const email = data.email || '';
-        const role: UserRole =
-          data.role === 'leader' || isLeaderEmail(email) ? 'leader' : 'member';
         return {
           uid: d.id,
           name: data.name || 'مشتركة امتنان',
-          email,
-          role,
+          points:
+            typeof data.todaySummary?.points === 'number'
+              ? data.todaySummary.points
+              : typeof data.points === 'number'
+                ? data.points
+                : 0,
           createdAtMs: data.createdAtMs || Date.now(),
           updatedAtMs: data.updatedAtMs || Date.now(),
           todayKey: data.todayKey,
           todaySummary: data.todaySummary
         };
       });
-      list.sort((a, b) => (b.todaySummary?.lastActivityAt || b.updatedAtMs) - (a.todaySummary?.lastActivityAt || a.updatedAtMs));
+      list.sort(
+        (a, b) =>
+          (b.todaySummary?.lastActivityAt || b.updatedAtMs) -
+          (a.todaySummary?.lastActivityAt || a.updatedAtMs)
+      );
       onData(list);
     },
     (err) => {
@@ -357,36 +375,46 @@ export function subscribeMemberLogs(
   );
 }
 
-async function readOrInitMemberTodayState(uid: string, dateKey: string): Promise<ImtinanState> {
+async function readOrInitMemberTodayState(
+  uid: string,
+  dateKey: string
+): Promise<{ state: ImtinanState; memberName: string }> {
   const db = getFirebaseDb();
-  if (!db) return createInitialState();
+  if (!db) return { state: createInitialState(), memberName: 'مشتركة امتنان' };
+
+  const userSnap = await getDoc(doc(db, 'users', uid));
+  const userData = userSnap.exists() ? (userSnap.data() as Partial<UserProfileDoc>) : null;
+  const memberName = userData?.name || 'مشتركة امتنان';
 
   const dayRef = doc(db, 'users', uid, 'days', dateKey);
   const snap = await getDoc(dayRef);
   if (snap.exists()) {
     const raw = snap.data() as Partial<DayDocument>;
-    return normalizeState(
-      {
-        version: 2,
-        lastActiveDate: raw.dateKey || dateKey,
-        habits: raw.habits,
-        punishments: raw.punishments,
-        activePunishments: raw.activePunishments,
-        coffeeBanUntil: raw.coffeeBanUntil ?? null,
-        leaderNotes: raw.leaderNotes || [],
-        lastActivityText: raw.lastActivityText,
-        lastActivityAt: raw.lastActivityAt,
-        settings: raw.settings
-      },
-      Date.now()
-    );
+    return {
+      memberName,
+      state: normalizeState(
+        {
+          version: 2,
+          lastActiveDate: raw.dateKey || dateKey,
+          habits: raw.habits,
+          punishments: raw.punishments,
+          activePunishments: raw.activePunishments,
+          coffeeBanUntil: raw.coffeeBanUntil ?? null,
+          leaderNotes: raw.leaderNotes || [],
+          points: typeof raw.points === 'number' ? raw.points : userData?.points || 0,
+          lastActivityText: raw.lastActivityText,
+          lastActivityAt: raw.lastActivityAt,
+          settings: raw.settings
+        },
+        Date.now()
+      )
+    };
   }
 
-  const userSnap = await getDoc(doc(db, 'users', uid));
-  if (userSnap.exists()) {
-    const userData = userSnap.data() as Partial<UserProfileDoc>;
-    if (userData.todaySummary?.habits?.length) {
-      return normalizeState(
+  if (userData?.todaySummary?.habits?.length) {
+    return {
+      memberName,
+      state: normalizeState(
         {
           version: 2,
           lastActiveDate: dateKey,
@@ -394,25 +422,26 @@ async function readOrInitMemberTodayState(uid: string, dateKey: string): Promise
           activePunishments: userData.todaySummary.activePunishments || [],
           coffeeBanUntil: userData.todaySummary.coffeeBanUntil ?? null,
           leaderNotes: userData.todaySummary.leaderNotes || [],
+          points: userData.todaySummary.points || userData.points || 0,
           lastActivityText: userData.todaySummary.lastActivityText,
           lastActivityAt: userData.todaySummary.lastActivityAt
         },
         Date.now()
-      );
-    }
+      )
+    };
   }
 
-  return createInitialState();
+  return { state: createInitialState(), memberName };
 }
 
 export async function leaderClearMemberPunishment(
   memberUid: string,
   punishmentId: string | 'ALL',
-  leaderName: string
+  leaderName: string = 'الليدر'
 ): Promise<void> {
   const now = Date.now();
   const dateKey = getLocalDateKey(now);
-  const current = await readOrInitMemberTodayState(memberUid, dateKey);
+  const { state: current, memberName } = await readOrInitMemberTodayState(memberUid, dateKey);
 
   const updated =
     punishmentId === 'ALL'
@@ -430,7 +459,7 @@ export async function leaderClearMemberPunishment(
     lastActivityAt: now
   };
 
-  await syncDayStateToCloud(memberUid, nextState, {
+  await syncDayStateToCloud(memberUid, memberName, nextState, {
     action: punishmentId === 'ALL' ? 'leader_reset_punishments' : 'leader_clear_punishment',
     message
   });
@@ -439,24 +468,24 @@ export async function leaderClearMemberPunishment(
 export async function leaderAddMemberNote(
   memberUid: string,
   noteText: string,
-  leader: { name: string; email: string }
+  leaderName: string = 'الليدر'
 ): Promise<void> {
   const trimmed = noteText.trim();
   if (!trimmed) return;
 
   const now = Date.now();
   const dateKey = getLocalDateKey(now);
-  const current = await readOrInitMemberTodayState(memberUid, dateKey);
+  const { state: current, memberName } = await readOrInitMemberTodayState(memberUid, dateKey);
 
   const newNote: LeaderNote = {
     id: `note_${now}_${Math.random().toString(36).slice(2, 6)}`,
     text: trimmed,
-    authorName: leader.name || 'الليدر',
-    authorEmail: leader.email || '',
+    authorName: leaderName,
+    authorEmail: '',
     createdAt: now
   };
 
-  const message = `ملاحظة من الليدر (${leader.name}): ${trimmed}`;
+  const message = `ملاحظة من الليدر: ${trimmed}`;
   const nextState: ImtinanState = {
     ...current,
     leaderNotes: [newNote, ...(current.leaderNotes || [])].slice(0, 20),
@@ -464,7 +493,7 @@ export async function leaderAddMemberNote(
     lastActivityAt: now
   };
 
-  await syncDayStateToCloud(memberUid, nextState, {
+  await syncDayStateToCloud(memberUid, memberName, nextState, {
     action: 'leader_note',
     message
   });
